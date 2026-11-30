@@ -1,0 +1,15 @@
+{
+  "name": "marcom-update-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live MarCom update dashboard for Netlify: password-protected editing, images, links and version history.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  }
+}
