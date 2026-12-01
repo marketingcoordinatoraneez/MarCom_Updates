@@ -61,7 +61,7 @@ http
       res.writeHead(200, {
         "content-type": TYPES[path.extname(file)] || "application/octet-stream",
         // same policy as netlify.toml, so the preview behaves like the deployed site
-        "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        "content-security-policy": "default-src 'self'; img-src 'self' data: blob: https://i.vimeocdn.com; frame-src https://player.vimeo.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
       });
       res.end(body);
     } catch {

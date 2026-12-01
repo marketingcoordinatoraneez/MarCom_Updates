@@ -16,7 +16,7 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import seed from "../../server/seed.mjs";
-import { cleanDoc } from "../../server/clean.mjs";
+import { cleanDoc, parseVimeo } from "../../server/clean.mjs";
 
 export const config = { path: "/api/*" };
 
@@ -234,6 +234,23 @@ async function upload(req) {
   return json(200, { src: `/api/img/${id}` });
 }
 
+// Looks up a Vimeo video's title and cover picture so the dashboard can show it before anyone presses play.
+async function vimeoInfo(req, url) {
+  if (!canEdit(readToken(req))) return fail(401, "sign_in", "Your edit session ended. Sign in again to add videos.");
+  const parsed = parseVimeo(url.searchParams.get("url") || "");
+  if (!parsed) return fail(400, "not_vimeo", "Enter a Vimeo link, for example https://vimeo.com/1099418678.");
+  const link = `https://vimeo.com/${parsed.vid}${parsed.hash ? `/${parsed.hash}` : ""}`;
+  try {
+    const res = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(link)}`, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return json(200, { ...parsed, title: "", thumb: "", found: false });
+    const info = await res.json();
+    const thumb = String(info.thumbnail_url || "").replace(/_\d+x\d+/, "_640");
+    return json(200, { ...parsed, title: String(info.title || "").slice(0, 200), thumb: /^https:\/\/i\.vimeocdn\.com\//.test(thumb) ? thumb : "", found: true });
+  } catch {
+    return json(200, { ...parsed, title: "", thumb: "", found: false });
+  }
+}
+
 async function getImage(id) {
   if (!/^[a-f0-9]{32}$/.test(id)) return fail(404, "not_found", "Image not found.");
   const entry = await images().getWithMetadata(id, { type: "arrayBuffer" });
@@ -272,6 +289,7 @@ export default async (req, context) => {
     if (route === "PUT data") return await putData(req);
     if (route === "POST login") return await login(req, context);
     if (route === "POST upload") return await upload(req);
+    if (route === "GET vimeo") return await vimeoInfo(req, url);
     if (route === "GET history") return await listHistory(req);
     if (req.method === "GET" && path.startsWith("img/")) return await getImage(path.slice(4));
     if (req.method === "GET" && path.startsWith("history/")) return await getHistory(req, path.slice("history/".length));

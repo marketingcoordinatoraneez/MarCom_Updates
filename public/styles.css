@@ -246,6 +246,28 @@ select.field { height: 38px; }
 .dropzone:hover, .dropzone.over { background: var(--accent); }
 .dropzone:hover span, .dropzone.over span { color: var(--ink); }
 
+.videos { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 18px; }
+.videos[hidden] { display: none; }
+.vtile { position: relative; flex: 1 1 360px; max-width: 640px; margin: 0; background: var(--paper); border: 1px solid var(--line); }
+.vframe { position: relative; aspect-ratio: 16 / 9; background: var(--ink); }
+.vframe iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.vplay { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; padding: 0; border: 0; background: var(--ink); cursor: pointer; color: var(--ink); }
+.vplay img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.92; }
+.vplay-icon { position: relative; display: grid; place-items: center; width: 68px; height: 68px; background: var(--accent); border: 2px solid var(--ink); }
+.vplay-icon .icon { width: 30px; height: 30px; fill: currentColor; stroke: currentColor; }
+.vplay:hover .vplay-icon, .vplay:focus-visible .vplay-icon { background: #fff; }
+.vplay-label { position: absolute; left: 14px; right: 14px; bottom: 12px; color: #fff; font: 700 17px/1.1 var(--display); letter-spacing: 0.05em; text-transform: uppercase; text-align: left; }
+.vtile figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 9px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.vtile figcaption a { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
+.vtile figcaption .icon { width: 15px; height: 15px; }
+.vtile .tile-tools { top: 8px; right: 8px; z-index: 2; }
+.vtile .field { border-width: 1px 0 0; border-style: solid; border-color: var(--line); border-radius: 0; }
+.vadd { margin: 0 0 18px; max-width: 640px; }
+.vadd-row { display: flex; gap: 8px; }
+.vadd-row .field { flex: 1 1 auto; min-width: 0; }
+.vadd-note { min-height: 1.2em; margin: 6px 0 0; font-size: 13.5px; color: var(--muted); }
+.vadd-note.error { color: var(--red, #b3261e); }
+
 .links { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 0; padding: 0; }
 .links a { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; max-width: 560px; padding: 11px 14px; border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink); text-decoration: none; }
 .links a span { font-weight: 600; }

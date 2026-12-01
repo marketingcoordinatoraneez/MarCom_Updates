@@ -32,6 +32,7 @@ Until `EDIT_PASSWORD` is set, the dashboard is read-only.
 - **Edit**: select EDIT DASHBOARD and sign in. The yellow bar shows the save status. "Saved. Live for everyone" means the manager can see it.
 - **Text**: click any cell and type. Use the bar for bold, italic, headings, lists and links. Pasted web addresses become links on their own.
 - **Images**: in a detail section, select ADD IMAGES, drag files in, or paste a screenshot. JPG, PNG, GIF and WebP. Large photos are resized in the browser before upload.
+- **Videos**: in a detail section, paste a Vimeo link and select ADD VIDEO. Share links (`vimeo.com/123?fl=pl&fe=sh`) and unlisted links work. Viewers see a cover picture, press play and watch on the dashboard, or select OPEN ON VIMEO. Videos in the PDF appear as links.
 - **Links**: ADD LINK in a detail section takes a label and an address.
 - **Projects**: ADD PROJECT, the plus button on a row (adds below), the arrows (reorder) and the bin (delete, select twice to confirm).
 - **Details for a project**: ADD DETAILS on a row creates a linked section. The summary row then shows VIEW DETAILS.

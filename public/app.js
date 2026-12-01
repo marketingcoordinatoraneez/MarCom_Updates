@@ -74,6 +74,8 @@
     ol: "M10 6h10M10 12h10M10 18h10M4 4.5h1.5v4M4 15.5h2.5L4 19h2.5",
     external: "M14 5h5v5M19 5l-8 8M11 7H6v11h11v-5",
     image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01",
+    play: "M8 5.5v13l11-6.5z",
+    video: "M3.5 6.5h12v11h-12zM15.5 10.5l5-3v9l-5-3",
   };
   function icon(name) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -952,6 +954,150 @@
     return el;
   }
 
+  // ---------- videos (Vimeo) ----------
+
+  // Accepts share links (vimeo.com/123?fl=pl&fe=sh), unlisted links (vimeo.com/123/abc123) and player links.
+  function parseVimeo(value) {
+    let u;
+    try {
+      const raw = String(value || "").trim();
+      u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`);
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/.test(u.protocol) || !/^((www|player)\.)?vimeo\.com$/i.test(u.hostname)) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    let at = -1;
+    parts.forEach((part, i) => {
+      if (/^\d{5,12}$/.test(part)) at = i;
+    });
+    if (at < 0) return null;
+    const next = parts[at + 1] || "";
+    const q = u.searchParams.get("h") || "";
+    const hash = /^[a-f0-9]{6,24}$/i.test(next) ? next : /^[a-f0-9]{6,24}$/i.test(q) ? q : "";
+    return { vid: parts[at], hash: hash.toLowerCase() };
+  }
+  const vimeoPage = (v) => `https://vimeo.com/${v.vid}${v.hash ? `/${v.hash}` : ""}`;
+  const videosOf = (d) => (Array.isArray(d.videos) ? d.videos : []);
+
+  function playVideo(frame, v, label) {
+    const src = `https://player.vimeo.com/video/${v.vid}?${v.hash ? `h=${v.hash}&` : ""}autoplay=1&dnt=1`;
+    frame.replaceChildren(h("iframe", { src, title: label, allow: "autoplay; fullscreen; picture-in-picture", allowfullscreen: true, loading: "lazy", referrerpolicy: "strict-origin-when-cross-origin" }));
+    frame.classList.add("playing");
+  }
+
+  function videoTile(d, v, index) {
+    const label = v.title || `${d.title || "Section"}, video ${index + 1}`;
+    const frame = h("div", { class: "vframe" });
+    const open = h("button", { class: "vplay", type: "button", "aria-label": `Play video: ${label}`, onclick: () => playVideo(frame, v, label) },
+      v.thumb && h("img", { src: v.thumb, alt: "", loading: "lazy", decoding: "async" }),
+      h("span", { class: "vplay-icon" }, icon("play")),
+      !v.thumb && h("span", { class: "vplay-label", text: v.title || "Play video" }),
+    );
+    frame.append(open);
+    const tile = h("figure", { class: "vtile" }, frame);
+    if (!state.editing) {
+      tile.append(h("figcaption", null,
+        v.title && h("strong", { text: v.title }),
+        h("a", { href: vimeoPage(v), target: "_blank", rel: "noopener noreferrer" }, icon("external"), "Open on Vimeo")));
+      return tile;
+    }
+    const did = d.id;
+    const set = (patch) => {
+      const target = videosOf(detail(did)).find((x) => x.id === v.id);
+      if (!target) return;
+      Object.assign(target, patch);
+      touch(detail(did));
+      markDirty();
+    };
+    tile.append(
+      h("div", { class: "tile-tools" },
+        h("button", { class: "btn btn-icon", type: "button", title: "Move left", "aria-label": "Move video left", disabled: index === 0, onclick: () => moveVideo(did, v.id, -1) }, icon("left")),
+        h("button", { class: "btn btn-icon", type: "button", title: "Move right", "aria-label": "Move video right", disabled: index === videosOf(d).length - 1, onclick: () => moveVideo(did, v.id, 1) }, icon("right")),
+        confirmButton("Delete", "Delete video", () => {
+          const target = detail(did);
+          target.videos = videosOf(target).filter((x) => x.id !== v.id);
+          touch(target);
+          markDirty();
+          refreshVideos(did);
+        }),
+      ),
+      h("input", { class: "field", placeholder: "Video title (optional)", "aria-label": "Video title", value: v.title, "data-key": `d:${did}:vid:${v.id}`, oninput: (e) => set({ title: e.target.value }) }),
+    );
+    return tile;
+  }
+
+  function moveVideo(did, videoId, step) {
+    const list = videosOf(detail(did));
+    const from = list.findIndex((x) => x.id === videoId);
+    const to = from + step;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    list.splice(to, 0, list.splice(from, 1)[0]);
+    touch(detail(did));
+    markDirty();
+    refreshVideos(did);
+  }
+
+  function videoAdder(d) {
+    const did = d.id;
+    const input = h("input", { class: "field", type: "url", placeholder: "Paste a Vimeo link", "aria-label": "Vimeo link", "data-key": `d:${did}:vimeo` });
+    const note = h("p", { class: "vadd-note", role: "status" });
+    const button = h("button", { class: "btn btn-mini", type: "button" }, icon("video"), "Add video");
+    const submit = async () => {
+      const parsed = parseVimeo(input.value);
+      note.classList.remove("error");
+      if (!parsed) {
+        note.classList.add("error");
+        note.textContent = "Enter a Vimeo link, for example https://vimeo.com/1099418678.";
+        input.classList.add("invalid");
+        return;
+      }
+      input.classList.remove("invalid");
+      button.disabled = true;
+      note.textContent = "Adding video";
+      let info = {};
+      try {
+        const res = await api(`vimeo?url=${encodeURIComponent(vimeoPage(parsed))}`);
+        if (res.ok && res.data) info = res.data;
+      } catch {}
+      button.disabled = false;
+      const target = detail(did);
+      if (!target) return;
+      (target.videos ||= []).push({ id: uid("v"), vid: parsed.vid, hash: parsed.hash, title: info.title || "", thumb: info.thumb || "" });
+      touch(target);
+      markDirty();
+      refreshVideos(did);
+      input.value = "";
+      note.textContent = info.found === false ? "Video added. Its title and cover picture could not be loaded, so add a title below." : "Video added";
+      input.focus();
+    };
+    button.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      }
+    });
+    input.addEventListener("input", () => input.classList.remove("invalid"));
+    return h("div", { class: "vadd" }, h("div", { class: "vadd-row" }, input, button), note);
+  }
+
+  function videoBlock(d) {
+    const list = videosOf(d);
+    const el = h("div", { class: "videos", "data-videos": d.id }, list.map((v, i) => videoTile(d, v, i)));
+    return el;
+  }
+
+  function refreshVideos(detailId) {
+    const d = detail(detailId);
+    if (!d) return;
+    const old = $(`[data-videos="${CSS.escape(detailId)}"]`);
+    if (!old) return;
+    const next = videoBlock(d);
+    old.replaceWith(next);
+    next.hidden = !videosOf(d).length;
+  }
+
   function refreshGallery(detailId) {
     const d = detail(detailId);
     const old = $(`[data-gallery="${CSS.escape(detailId)}"]`);
@@ -1008,7 +1154,8 @@
           owner && h("span", { class: "owner" }, h("span", { text: owner.name }), h("button", { class: "btn btn-mini", type: "button", onclick: () => jumpToProject(owner.id) }, "View project")),
           isRecent(d) && h("span", { class: "stamp", text: `Updated ${fmtDay(d.updatedAt)}${d.updatedBy ? ` by ${d.updatedBy}` : ""}` }),
         ),
-        d.body && richView(d.body, `detail-body${d.images.length ? "" : " columns"}`),
+        d.body && richView(d.body, `detail-body${d.images.length || videosOf(d).length ? "" : " columns"}`),
+        videosOf(d).length > 0 && videoBlock(d),
         d.images.length > 0 && gallery(d),
         links.length > 0 && h("ul", { class: "links" }, links.map((l) =>
           h("li", null, h("a", { href: safeUrl(l.url), target: "_blank", rel: "noopener noreferrer" },
@@ -1033,6 +1180,12 @@
         ),
       ),
       richEditor(`d:${id}:body`, d.body, (html) => updateDetail(id, { body: html }), "Explanation, notes or next steps"),
+      (() => {
+        const block = videoBlock(d);
+        block.hidden = !videosOf(d).length;
+        return block;
+      })(),
+      videoAdder(d),
       gallery(d),
       h("div", { class: "linksedit" },
         h("h4", { text: "Links" }),
@@ -1095,7 +1248,7 @@
 
   function addDetail(projectId) {
     const owner = projectId ? project(projectId) : null;
-    const d = { id: uid("d"), projectId: projectId || "", title: owner?.name ? `${owner.name} – Details` : "", body: "", images: [], links: [], updatedAt: null, updatedBy: "" };
+    const d = { id: uid("d"), projectId: projectId || "", title: owner?.name ? `${owner.name} – Details` : "", body: "", images: [], videos: [], links: [], updatedAt: null, updatedBy: "" };
     touch(d);
     const lastSibling = owner ? state.doc.details.map((x) => x.projectId).lastIndexOf(projectId) : -1;
     state.doc.details.splice(lastSibling >= 0 ? lastSibling + 1 : state.doc.details.length, 0, d);

@@ -264,7 +264,10 @@
       // Text keeps a readable line length; each paragraph or list is its own block so pages break between them.
       const parts = blocks(tools.richView(d.body)).map((block) => ({ stack: [block], fontSize: 9.5, margin: [0, 0, CONTENT_WIDTH - 520, 0] }));
       parts.push(...imageGrid(d, keys));
-      const links = d.links.filter((l) => tools.safeUrl(l.url));
+      const links = [
+        ...(Array.isArray(d.videos) ? d.videos : []).map((v) => ({ label: `Video: ${v.title || "Vimeo"}`, url: `https://vimeo.com/${v.vid}${v.hash ? `/${v.hash}` : ""}` })),
+        ...d.links,
+      ].filter((l) => tools.safeUrl(l.url));
       // The heading always stays on the same page as the first thing under it.
       out.push({ unbreakable: true, stack: [heading, ...parts.splice(0, 1)] });
       out.push(...parts);

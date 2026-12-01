@@ -3,6 +3,7 @@
 
 const TAGS = new Set(["p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u", "a", "h4"]);
 const IMAGE_SRC = /^(\/api\/img\/[a-f0-9]{32}|\/assets\/seed\/[a-f0-9]{20}\.(jpg|png))$/;
+const VIMEO_THUMB = /^https:\/\/i\.vimeocdn\.com\/[\w\/.~%+=&?-]{1,300}$/;
 const DEFAULT_STATUSES = ["Initiated", "In Queue", "In Progress", "Ongoing", "Live", "Completed", "On Hold", "TBD"];
 
 const text = (value, max) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
@@ -21,6 +22,26 @@ export function safeUrl(value) {
   if (!url) return "";
   if (/^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(url) && !/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
   return /^(https?:\/\/|mailto:)/i.test(url) ? url : "";
+}
+
+// Reads a Vimeo address (share link, unlisted link, player link) and returns { vid, hash } or null.
+export function parseVimeo(value) {
+  let u;
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(String(value).trim()) ? String(value).trim() : `https://${String(value).trim()}`);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(u.protocol) || !/^((www|player)\.)?vimeo\.com$/i.test(u.hostname)) return null;
+  const parts = u.pathname.split("/").filter(Boolean);
+  let at = -1;
+  parts.forEach((part, i) => {
+    if (/^\d{5,12}$/.test(part)) at = i;
+  });
+  if (at < 0) return null;
+  const next = parts[at + 1] || "";
+  const hash = /^[a-f0-9]{6,24}$/i.test(next) ? next : /^[a-f0-9]{6,24}$/i.test(u.searchParams.get("h") || "") ? u.searchParams.get("h") : "";
+  return { vid: parts[at], hash: hash.toLowerCase() };
 }
 
 const escapeText = (s) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -97,6 +118,16 @@ export function cleanDoc(input) {
         caption: text(img.caption, 300),
         w: Math.max(0, Math.min(20000, Math.round(Number(img.w) || 0))),
         h: Math.max(0, Math.min(20000, Math.round(Number(img.h) || 0))),
+      })),
+    videos: (Array.isArray(d?.videos) ? d.videos : [])
+      .filter((v) => /^\d{5,12}$/.test(String(v?.vid || "")))
+      .slice(0, 20)
+      .map((v) => ({
+        id: idOf(v.id),
+        vid: String(v.vid),
+        hash: /^[a-f0-9]{6,24}$/.test(String(v.hash || "")) ? String(v.hash) : "",
+        title: text(v.title, 200),
+        thumb: VIMEO_THUMB.test(String(v.thumb || "")) ? String(v.thumb) : "",
       })),
     links: (Array.isArray(d?.links) ? d.links : []).slice(0, 40).map((l) => ({
       id: idOf(l?.id),
