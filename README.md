@@ -37,7 +37,7 @@ Until `EDIT_PASSWORD` is set, the dashboard is read-only.
 - **Details for a project**: ADD DETAILS on a row creates a linked section. The summary row then shows VIEW DETAILS.
 - **Two people at once**: fine. Edits to different projects or sections are merged. If two people change the same project at the same moment, the later save wins for that project.
 - **Undo a mistake**: VIEW HISTORY in the edit bar lists earlier versions (one copy at most every 10 minutes, last 60 kept). RESTORE VERSION brings one back.
-- **PDF**: PRINT REPORT, then "Save as PDF".
+- **PDF**: DOWNLOAD REPORT saves the whole dashboard (summary, details, images and links) as a PDF file, for example `MarCom-Updates-25th-November-2026.pdf`.
 - Sign-in lasts 12 hours per browser. Use SIGN OUT on shared computers.
 
 ## Change the password
@@ -67,6 +67,8 @@ Open http://localhost:8888. The local edit password is `local-preview`. Local co
 
 ```
 public/                 the page: index.html, styles.css, app.js, fonts, starting images
+public/report.js        builds the PDF for DOWNLOAD REPORT
+public/vendor/          pdfmake 0.3.15 (MIT), the PDF library, loaded only on download
 netlify/functions/api.mjs   the API: read, sign in, save, upload, history
 server/clean.mjs        checks and cleans content before it is saved
 server/seed.mjs         starting content from the deck

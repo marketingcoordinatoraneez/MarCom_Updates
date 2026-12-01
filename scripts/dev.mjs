@@ -34,6 +34,8 @@ const TYPES = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".json": "application/json",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
 };
 
 http

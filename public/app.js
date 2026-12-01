@@ -566,7 +566,7 @@
         ),
         h("div", { class: "masthead-actions" },
           !state.editing && h("button", { class: "btn btn-light", type: "button", onclick: startEditing }, "Edit dashboard"),
-          h("button", { class: "btn btn-ghost", type: "button", onclick: () => window.print() }, "Print report"),
+          h("button", { class: "btn btn-ghost", type: "button", onclick: (e) => downloadReport(e.currentTarget) }, "Download report"),
         ),
       ),
       h("nav", { class: "wrap tabs", "aria-label": "Sections" },
@@ -1178,6 +1178,63 @@
         state.uploading.set(detailId, Math.max(0, (state.uploading.get(detailId) || 1) - 1));
         refreshGallery(detailId);
       }
+    }
+  }
+
+  // ---------- download report (PDF) ----------
+
+  const loadScript = (src) =>
+    new Promise((resolve, reject) => {
+      const script = h("script", { src });
+      script.onload = resolve;
+      script.onerror = () => {
+        script.remove();
+        reject(new Error(`Could not load ${src}`));
+      };
+      document.head.append(script);
+    });
+
+  async function saveFile(blob, filename) {
+    if (typeof window.marcomSaveFile === "function") return window.marcomSaveFile(blob, filename);
+    const url = URL.createObjectURL(blob);
+    const link = h("a", { href: url, download: filename, hidden: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  // The PDF tools (about 1 MB) load only when someone asks for the report.
+  let reportTools = null;
+  async function downloadReport(button) {
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Preparing report";
+    try {
+      reportTools ||= loadScript("vendor/pdfmake.min.js").then(() => loadScript("report.js"));
+      await reportTools.catch((err) => {
+        reportTools = null;
+        throw err;
+      });
+      const { blob, filename, skipped } = await window.MarcomReport.build({
+        doc: clone(state.doc),
+        updatedAt: state.updatedAt,
+        updatedBy: state.updatedBy,
+        richView,
+        prettyUrl,
+        safeUrl,
+        fmtDateTime,
+        fmtDay,
+      });
+      await saveFile(blob, filename);
+      toast(skipped ? `Report downloaded. ${skipped} ${skipped === 1 ? "image" : "images"} could not be included.` : "Report downloaded");
+    } catch (err) {
+      console.error(err);
+      toast(err?.userMessage || "The report could not be created. Check your connection and try again.", "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
     }
   }
 
