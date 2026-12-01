@@ -95,6 +95,15 @@ h1, h2, h3, .rich h4, .linksedit h4 { font-family: var(--display); font-weight: 
 .tabs a:hover { border-bottom-color: var(--accent); }
 .tabs .count { background: #fff; color: var(--ink); padding: 3px 7px; font-size: 14px; }
 
+/* category headings beside the tabs: narrow the quick access chips to one category */
+.tabs { align-items: flex-start; }
+.cats { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 22px; padding-left: 30px; border-left: 1px solid #3a3d41; }
+.catbtn { display: inline-flex; align-items: baseline; gap: 6px; padding: 16px 0 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #b4bac1; font: 700 15px/1 var(--display); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.catbtn .n { font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: #868d95; }
+.catbtn:hover { color: #fff; border-bottom-color: #6b7077; }
+.catbtn[aria-pressed="true"] { color: #fff; border-bottom-color: var(--accent); }
+.catbtn[aria-pressed="true"] .n { color: var(--accent); }
+
 /* quick access: one chip per project, short name, full name on hover */
 .quick { display: flex; align-items: flex-start; gap: 8px 18px; padding-block: 14px 18px; border-top: 1px solid #3a3d41; }
 .quick-label { flex: none; padding-top: 8px; font: 600 13px/1 var(--display); letter-spacing: 0.09em; text-transform: uppercase; color: #a4aab1; }
@@ -298,6 +307,7 @@ dialog::backdrop { background: rgba(20, 20, 20, 0.62); }
   .summary td.c-name::before { display: none; }
   .c-name strong { font-size: 19px; }
   .toolbar-count { margin-left: 0; }
+  .cats { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; padding-left: 0; border-left: 0; border-top: 1px solid #3a3d41; scrollbar-width: thin; scrollbar-color: #6b7077 transparent; }
   .quick { flex-direction: column; gap: 8px; }
   .quick-label { padding-top: 0; }
   .quick-list { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-bottom: 6px; scrollbar-width: thin; scrollbar-color: #6b7077 transparent; }

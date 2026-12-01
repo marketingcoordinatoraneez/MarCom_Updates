@@ -22,6 +22,7 @@
     session: null,
     editing: false,
     filters: { q: "", category: "", status: "", recent: false },
+    quickCategory: "", // category picked in the header; narrows the quick access chips only
     expanded: new Set(),
     expandAll: false,
     dirty: false,
@@ -575,6 +576,9 @@
       ),
       h("nav", { class: "wrap quick", id: "quick", "aria-label": "Quick access to projects" }),
     );
+    $(".tabs", head).append(
+      h("div", { class: "cats", id: "quickcats", role: "group", "aria-label": "Show quick access for one category" }),
+    );
     renderMastheadMeta();
     renderQuickNav();
   }
@@ -602,10 +606,37 @@
     const nav = $("#quick");
     if (!nav) return;
     nav.hidden = !state.doc.projects.length;
+
+    // Category headings beside the tabs: pick one and the chips below show only that category.
+    const counts = new Map();
+    for (const p of state.doc.projects) if (p.category) counts.set(p.category, (counts.get(p.category) || 0) + 1);
+    if (state.quickCategory && !counts.has(state.quickCategory)) state.quickCategory = "";
+    const box = $("#quickcats");
+    if (box) {
+      const refocus = box.contains(document.activeElement);
+      const pick = (category) => {
+        state.quickCategory = state.quickCategory === category ? "" : category;
+        renderQuickNav();
+      };
+      const heading = (category, label, count) =>
+        h("button", {
+          class: "catbtn", type: "button", "data-cat": category,
+          "aria-pressed": String(state.quickCategory === category),
+          title: category ? `Show ${label} projects in quick access` : "Show every project in quick access",
+          onclick: () => pick(category),
+        }, label, h("span", { class: "n", text: count }));
+      box.hidden = counts.size < 2;
+      box.replaceChildren(
+        heading("", "All", state.doc.projects.length),
+        ...[...counts].map(([category, count]) => heading(category, category, count)),
+      );
+      if (refocus) $(`.catbtn[data-cat="${CSS.escape(state.quickCategory)}"]`, box)?.focus();
+    }
+    const chips = state.quickCategory ? state.doc.projects.filter((p) => p.category === state.quickCategory) : state.doc.projects;
     nav.replaceChildren(
       h("span", { class: "quick-label", text: "Quick access" }),
       h("div", { class: "quick-list" },
-        state.doc.projects.map((p) => {
+        chips.map((p) => {
           const full = p.name || "Untitled project";
           const short = shortName(p.name);
           const chip = h("button", {
@@ -750,7 +781,7 @@
     Object.assign(p, patch);
     touch(p);
     markDirty();
-    if ("name" in patch || "status" in patch) renderQuickNav();
+    if ("name" in patch || "status" in patch || "category" in patch) renderQuickNav();
   }
 
   function confirmButton(label, title, action) {
