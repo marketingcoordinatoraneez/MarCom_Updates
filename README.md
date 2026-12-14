@@ -2,9 +2,10 @@
 
 A live replacement for the weekly MarCom Updates deck. One link for the manager, one password for the team.
 
-- **Project summary**: category, project, goals, progress and status for every project (slides 2 to 8 of the deck).
-- **Project details**: sections with text, images and links, each one optionally tied to a project (slides 9 to 15).
-- **Edit mode**: password protected. Type in any cell, add images and links. Changes save automatically and show for everyone with the link, with no redeploy.
+- **Overview**: a banner with the status bar, a Recently updated row, category chips, and every project as a card. Product Launch cards show the project image. Select a card to open the project.
+- **Project pages**: each project has its own tab. Row 1 of the menu is Overview plus one tab per category. Row 2 shows the projects in the open category. A project page has the progress update, goals, status note and the detail sections (text, images, Vimeo videos, links).
+- **Other pages**: detail sections that belong to no project get their own tab under OTHER PAGES.
+- **Edit mode**: password protected. Type in any field on any page. Changes save automatically and show for everyone with the link, with no redeploy.
 
 The starting content is the 25th November 2026 deck: 32 projects, 7 detail sections, 29 images.
 
@@ -30,12 +31,13 @@ Until `EDIT_PASSWORD` is set, the dashboard is read-only.
 
 - **View**: open the link. The page checks for new updates every 45 seconds and whenever the tab is reopened.
 - **Edit**: select EDIT DASHBOARD and sign in. The yellow bar shows the save status. "Saved. Live for everyone" means the manager can see it.
-- **Text**: click any cell and type. Use the bar for bold, italic, headings, lists and links. Pasted web addresses become links on their own.
+- **Text**: click any field and type. Use the bar for bold, italic, headings, lists and links. Pasted web addresses become links on their own.
+- **Project image** (Product Launch only): on the project page in edit mode, ADD PROJECT IMAGE. It shows on the right of the page banner and on the project's card. Other categories show no picture.
 - **Images**: in a detail section, select ADD IMAGES, drag files in, or paste a screenshot. JPG, PNG, GIF and WebP. Large photos are resized in the browser before upload.
 - **Videos**: in a detail section, paste a Vimeo link and select ADD VIDEO. Share links (`vimeo.com/123?fl=pl&fe=sh`) and unlisted links work. Viewers see a cover picture, press play and watch on the dashboard, or select OPEN ON VIMEO. Videos in the PDF appear as links.
 - **Links**: ADD LINK in a detail section takes a label and an address.
-- **Projects**: ADD PROJECT, the plus button on a row (adds below), the arrows (reorder) and the bin (delete, select twice to confirm).
-- **Details for a project**: ADD DETAILS on a row creates a linked section. The summary row then shows VIEW DETAILS.
+- **Projects**: on the Overview in edit mode, ADD PROJECT and OPEN PAGE on each row. On a project page, the arrows reorder it and the bin deletes it (select twice to confirm).
+- **Details for a project**: ADD DETAILS at the bottom of a project page creates a linked section. ADD PAGE WITHOUT A PROJECT on the Overview creates a page under OTHER PAGES.
 - **Two people at once**: fine. Edits to different projects or sections are merged. If two people change the same project at the same moment, the later save wins for that project.
 - **Undo a mistake**: VIEW HISTORY in the edit bar lists earlier versions (one copy at most every 10 minutes, last 60 kept). RESTORE VERSION brings one back.
 - **PDF**: DOWNLOAD REPORT saves the whole dashboard (summary, details, images and links) as a PDF file, for example `MarCom-Updates-25th-November-2026.pdf`.

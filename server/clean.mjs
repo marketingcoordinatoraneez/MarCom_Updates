@@ -98,6 +98,13 @@ export function cleanDoc(input) {
     progress: cleanHtml(p?.progress),
     status: text(p?.status, 40),
     statusNote: cleanHtml(p?.statusNote, 6000),
+    cover: IMAGE_SRC.test(String(p?.cover?.src || ""))
+      ? {
+          src: String(p.cover.src),
+          w: Math.max(0, Math.min(20000, Math.round(Number(p.cover.w) || 0))),
+          h: Math.max(0, Math.min(20000, Math.round(Number(p.cover.h) || 0))),
+        }
+      : null,
     updatedAt: stamp(p?.updatedAt),
     updatedBy: text(p?.updatedBy, 60),
   }));

@@ -22,7 +22,8 @@
     session: null,
     editing: false,
     filters: { q: "", category: "", status: "", recent: false },
-    quickCategory: "", // category picked in the header; narrows the quick access chips only
+    route: { kind: "home", id: "" },
+    counted: false,
     expanded: new Set(),
     expandAll: false,
     dirty: false,
@@ -544,44 +545,61 @@
   const statusList = () => [...new Set([...state.doc.meta.statuses, ...state.doc.projects.map((p) => p.status).filter(Boolean)])];
   const statusSlug = (s) => String(s).toLowerCase().replace(/[^a-z]+/g, "-");
 
-  // ---------- masthead ----------
+  // ---------- pages (hash routes) ----------
+  // #/ overview, #/p/<project id> project page, #/d/<id> page that belongs to no project
+
+  const OTHER = "Other pages";
+  const hrefFor = (kind, id) => (kind === "home" ? "#/" : `#/${kind === "project" ? "p" : "d"}/${id}`);
+
+  function parseRoute() {
+    const m = /^#\/(p|d)\/([\w-]+)$/.exec(location.hash);
+    if (m && state.doc) {
+      if (m[1] === "p" && project(m[2])) return { kind: "project", id: m[2] };
+      if (m[1] === "d" && detail(m[2])) return { kind: "detail", id: m[2] };
+    }
+    return { kind: "home", id: "" };
+  }
+
+  function navGroups() {
+    const groups = new Map();
+    for (const p of state.doc.projects) {
+      const key = p.category || "Uncategorized";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ kind: "project", id: p.id, name: p.name, status: p.status });
+    }
+    const loose = state.doc.details.filter((d) => !d.projectId || !project(d.projectId));
+    if (loose.length) groups.set(OTHER, loose.map((d) => ({ kind: "detail", id: d.id, name: d.title, status: "" })));
+    return groups;
+  }
+
+  function groupOfRoute(route) {
+    if (route.kind === "project") return project(route.id)?.category || "Uncategorized";
+    if (route.kind === "detail") {
+      const owner = project(detail(route.id)?.projectId);
+      return owner ? owner.category || "Uncategorized" : OTHER;
+    }
+    return "";
+  }
+
+  // ---------- header ----------
 
   function renderMasthead() {
     const { meta } = state.doc;
-    document.title = meta.title;
-    const head = $("#masthead");
-    head.replaceChildren(
-      h("div", { class: "wrap masthead-in" },
-        h("div", { class: "masthead-main" },
-          h("div", { class: "mark", "aria-hidden": "true" }),
-          state.editing
-            ? h("input", { class: "field field-title", value: meta.title, "aria-label": "Dashboard title", "data-key": "meta:title", oninput: (e) => setMeta("title", e.target.value) })
-            : h("h1", { text: meta.title }),
-          h("dl", { class: "masthead-facts" },
-            h("div", null, h("dt", { text: "Report date" }), h("dd", null, state.editing
-              ? h("input", { class: "field", value: meta.reportDate, "aria-label": "Report date", "data-key": "meta:reportDate", oninput: (e) => setMeta("reportDate", e.target.value) })
-              : meta.reportDate)),
-            h("div", null, h("dt", { text: "Prepared by" }), h("dd", null, state.editing
-              ? h("input", { class: "field", value: meta.owner, "aria-label": "Prepared by", "data-key": "meta:owner", oninput: (e) => setMeta("owner", e.target.value) })
-              : meta.owner)),
-            h("div", { id: "lastsaved" }),
-          ),
-        ),
+    $("#masthead").replaceChildren(
+      h("div", { class: "wrap site-top" },
+        h("a", { class: "brand", href: "#/", "aria-label": `${meta.title}, overview` },
+          h("span", { class: "mark", "aria-hidden": "true" }),
+          h("span", { class: "brand-title", text: meta.title })),
         h("div", { class: "masthead-actions" },
           !state.editing && h("button", { class: "btn btn-light", type: "button", onclick: startEditing }, "Edit dashboard"),
           h("button", { class: "btn btn-ghost", type: "button", onclick: (e) => downloadReport(e.currentTarget) }, "Download report"),
         ),
       ),
-      h("nav", { class: "wrap tabs", "aria-label": "Sections" },
-        h("a", { href: "#summary" }, "Project summary ", h("span", { class: "count", text: state.doc.projects.length })),
-        (state.doc.details.length > 0 || state.editing) && h("a", { href: "#details" }, "Project details ", h("span", { class: "count", text: state.doc.details.length })),
-      ),
-      h("nav", { class: "wrap quick", id: "quick", "aria-label": "Quick access to projects" }),
     );
-    $(".tabs", head).append(
-      h("div", { class: "cats", id: "quickcats", role: "group", "aria-label": "Show quick access for one category" }),
+    $("#sitenav").replaceChildren(
+      h("nav", { class: "wrap site-cats", id: "sitecats", "aria-label": "Categories" }),
+      h("nav", { class: "wrap site-projects", id: "siteprojects", "aria-label": "Projects" }),
     );
-    renderMastheadMeta();
     renderQuickNav();
   }
 
@@ -594,7 +612,7 @@
     );
   }
 
-  // Two or three words for the quick access chips; the full name shows on hover.
+  // Two or three words for the project tabs; the full name shows on hover.
   function shortName(name) {
     const full = String(name || "").trim();
     const head = full.split(/\s[–—-]\s|[–—:]|\sI\s/)[0].trim() || full;
@@ -604,61 +622,45 @@
     return words.join(" ") || "Untitled";
   }
 
+  // Row 1: Overview and one tab per category. Row 2: one tab per project in the open category.
   function renderQuickNav() {
-    const nav = $("#quick");
-    if (!nav) return;
-    nav.hidden = !state.doc.projects.length;
-
-    // Category headings beside the tabs: pick one and the chips below show only that category.
-    const counts = new Map();
-    for (const p of state.doc.projects) if (p.category) counts.set(p.category, (counts.get(p.category) || 0) + 1);
-    if (state.quickCategory && !counts.has(state.quickCategory)) state.quickCategory = "";
-    const box = $("#quickcats");
-    if (box) {
-      const refocus = box.contains(document.activeElement);
-      const pick = (category) => {
-        state.quickCategory = state.quickCategory === category ? "" : category;
-        renderQuickNav();
-      };
-      const heading = (category, label, count) =>
-        h("button", {
-          class: "catbtn", type: "button", "data-cat": category,
-          "aria-pressed": String(state.quickCategory === category),
-          title: category ? `Show ${label} projects in quick access` : "Show every project in quick access",
-          onclick: () => pick(category),
-        }, label, h("span", { class: "n", text: count }));
-      box.hidden = counts.size < 2;
-      box.replaceChildren(
-        heading("", "All", state.doc.projects.length),
-        ...[...counts].map(([category, count]) => heading(category, category, count)),
-      );
-      if (refocus) $(`.catbtn[data-cat="${CSS.escape(state.quickCategory)}"]`, box)?.focus();
-    }
-    const chips = state.quickCategory ? state.doc.projects.filter((p) => p.category === state.quickCategory) : state.doc.projects;
-    nav.replaceChildren(
-      h("span", { class: "quick-label", text: "Quick access" }),
-      h("div", { class: "quick-list" },
-        chips.map((p) => {
-          const full = p.name || "Untitled project";
-          const short = shortName(p.name);
-          const chip = h("button", {
-            class: `qchip status-${statusSlug(p.status)}`, type: "button",
-            "aria-label": `Go to ${full}, ${p.status || "no status"}`,
-            "data-tip": `${full}\nStatus: ${p.status || "None"}`,
-            onclick: () => jumpToProject(p.id),
-          }, h("i", { "aria-hidden": "true" }), h("span", { text: short }));
-          const place = () => chip.classList.toggle("tip-right", chip.getBoundingClientRect().left > window.innerWidth / 2);
-          chip.addEventListener("mouseenter", place);
-          chip.addEventListener("focus", place);
-          return chip;
-        }),
-      ),
+    const cats = $("#sitecats");
+    const subs = $("#siteprojects");
+    if (!cats || !subs) return;
+    const route = state.route || { kind: "home", id: "" };
+    const groups = navGroups();
+    const active = groupOfRoute(route);
+    cats.replaceChildren(
+      h("a", { class: "navlink", href: "#/", "aria-current": route.kind === "home" ? "page" : null }, "Overview"),
+      ...[...groups].map(([name, items]) =>
+        h("a", { class: "navlink", href: hrefFor(items[0].kind, items[0].id), "aria-current": name === active ? "true" : null, title: `${name}, ${items.length} ${items.length === 1 ? "page" : "pages"}` },
+          name, h("span", { class: "n", text: items.length }))),
     );
+    const items = groups.get(active) || [];
+    subs.hidden = !items.length;
+    subs.replaceChildren(
+      h("span", { class: "sub-label", text: active }),
+      h("div", { class: "sub-list" },
+        items.map((it) =>
+          h("a", {
+            class: `subtab${it.status ? ` status-${statusSlug(it.status)}` : ""}`,
+            href: hrefFor(it.kind, it.id),
+            "aria-current": route.id === it.id ? "page" : null,
+            title: it.status ? `${it.name || "Untitled project"}\nStatus: ${it.status}` : it.name || "Untitled",
+          }, it.status && h("i", { "aria-hidden": "true" }), h("span", { text: shortName(it.name) })))),
+    );
+    const list = $(".sub-list", subs);
+    const current = list && $("[aria-current]", list);
+    if (current) list.scrollLeft = Math.max(0, current.offsetLeft - list.clientWidth / 2 + current.offsetWidth / 2);
   }
 
   function setMeta(key, value) {
     state.doc.meta[key] = value;
-    if (key === "title") document.title = value;
+    if (key === "title") {
+      document.title = value;
+      const brand = $(".brand-title");
+      if (brand) brand.textContent = value;
+    }
     markDirty();
   }
 
@@ -670,7 +672,7 @@
     const segments = statusList().filter((s) => counts.get(s));
     const strip = h("section", { class: "wrap strip", id: "overview", "aria-label": "Projects by status" },
       h("div", { class: "strip-total" },
-        h("strong", { text: state.doc.projects.length }),
+        h("strong", { text: state.doc.projects.length, "data-count": state.doc.projects.length }),
         h("span", { text: state.doc.projects.length === 1 ? "Project" : "Projects" }),
       ),
       h("div", { class: "strip-bar" },
@@ -684,7 +686,7 @@
               state.filters.status = state.filters.status === s ? "" : s;
               renderContent();
             },
-          }, h("strong", { text: counts.get(s) }), h("span", { text: s }));
+          }, h("strong", { text: counts.get(s), "data-count": counts.get(s) }), h("span", { text: s }));
           seg.style.flexGrow = counts.get(s);
           return seg;
         }),
@@ -711,7 +713,7 @@
           },
         }),
       ),
-      h("label", null, h("span", { class: "sr", text: "Category" }),
+      state.editing && h("label", null, h("span", { class: "sr", text: "Category" }),
         h("select", { value: f.category, onchange: (e) => { f.category = e.target.value; renderContent(); } },
           h("option", { value: "", text: "All categories" }),
           categories().map((c) => h("option", { value: c, text: c })),
@@ -727,14 +729,6 @@
       ),
       h("span", { class: "toolbar-count", id: "shown", text: `Showing ${shown} of ${state.doc.projects.length}` }),
       h("button", { class: "btn btn-text", id: "clearfilters", type: "button", hidden: !filtersActive(), onclick: clearFilters }, "Clear filters"),
-      !state.editing && h("button", {
-        class: "btn btn-text", type: "button",
-        onclick: () => {
-          state.expandAll = !state.expandAll;
-          state.expanded.clear();
-          renderContent();
-        },
-      }, state.expandAll ? "Collapse updates" : "Expand all updates"),
       state.editing && h("button", { class: "btn btn-dark", type: "button", onclick: () => addProject(0) }, icon("plus"), "Add project"),
     );
   }
@@ -746,36 +740,361 @@
 
   const statusPill = (status) => h("span", { class: `pill status-${statusSlug(status)}` }, h("i", { "aria-hidden": "true" }), status || "No status");
 
-  function viewRow(p) {
+  const snippetOf = (html, max = 260) => {
+    const el = document.createElement("div");
+    el.innerHTML = sanitize(html).replace(/<\/(li|p|h4)>/gi, "</$1> ");
+    const text = el.textContent.replace(/\s+/g, " ").trim();
+    return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, "")}…` : text;
+  };
+
+  // Only Product Launch projects carry a project image. It is uploaded in edit mode and shown on the card and in the page banner.
+  const isLaunch = (p) => /^product launch$/i.test(String(p.category || "").trim());
+  const coverOf = (p) => (isLaunch(p) && p.cover?.src ? p.cover : null);
+  const initials = (name) => shortName(name).split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+  function projectCard(p) {
+    const cover = coverOf(p);
+    const launch = isLaunch(p);
     const linked = detailsFor(p.id);
-    const open = state.expandAll || state.expanded.has(p.id);
-    const progress = richView(p.progress, `progress${open ? "" : " clamp"}`);
-    return h("tr", { id: `project-${p.id}`, "data-id": p.id },
-      h("td", { class: "c-cat", "data-label": "Category" }, h("span", { class: "cat", text: p.category })),
-      h("td", { class: "c-name", "data-label": "Project" },
-        h("strong", { text: p.name }),
-        linked.length > 0 && h("button", { class: "btn btn-mini", type: "button", onclick: () => jumpTo(`detail-${linked[0].id}`) },
-          linked.length > 1 ? `View details (${linked.length})` : "View details"),
+    const snippet = snippetOf(p.progress);
+    const top = h("div", { class: "card-top" },
+      statusPill(p.status),
+      isRecent(p) && h("span", { class: "fresh", text: `Updated ${fmtDay(p.updatedAt)}` }),
+    );
+    return h("a", { class: `card status-${statusSlug(p.status)}${launch ? "" : " no-cover"}`, href: hrefFor("project", p.id), id: `project-${p.id}` },
+      launch && h("div", { class: `card-cover${cover ? "" : " blank"}` },
+        cover ? h("img", { src: cover.src, alt: "", loading: "lazy", decoding: "async" }) : h("span", { class: "initials", "aria-hidden": "true", text: initials(p.name) }),
+        top,
       ),
-      h("td", { class: "c-goals", "data-label": "Goals", text: p.goals }),
-      h("td", { class: "c-progress", "data-label": "Progress" },
-        progress,
-        h("button", {
-          class: "btn btn-text more", type: "button", hidden: true, "aria-expanded": String(open),
-          onclick: () => {
-            if (state.expanded.has(p.id)) state.expanded.delete(p.id);
-            else state.expanded.add(p.id);
-            renderRows();
-          },
-        }, open ? "Show less" : "Show full update"),
-      ),
-      h("td", { class: "c-status", "data-label": "Status" },
-        statusPill(p.status),
-        p.statusNote && richView(p.statusNote, "note"),
-        isRecent(p) && h("span", { class: "stamp", text: `Updated ${fmtDay(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}` }),
+      h("div", { class: "card-body" },
+        !launch && top,
+        h("h3", { text: p.name || "Untitled project" }),
+        p.goals && h("p", { class: "card-goals", text: p.goals }),
+        snippet && h("p", { class: "card-snippet", text: snippet }),
+        h("span", { class: "card-foot" },
+          h("span", { text: linked.length ? `${linked.length} detail ${linked.length === 1 ? "section" : "sections"}` : "" }),
+          h("span", { class: "open" }, "Open project", icon("right")),
+        ),
       ),
     );
   }
+
+  function recentStrip() {
+    const items = state.doc.projects.filter(isRecent).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 8);
+    if (!items.length || filtersActive()) return null;
+    return h("section", { class: "wrap recent", "aria-label": "Recently updated" },
+      h("div", { class: "catgroup-head" }, h("h2", { text: "Recently updated" }), h("span", { class: "n", text: `Last ${RECENT_DAYS} days` })),
+      h("div", { class: "recent-row" }, items.map((p) =>
+        h("a", { class: `recent-item status-${statusSlug(p.status)}`, href: hrefFor("project", p.id) },
+          h("i", { "aria-hidden": "true" }),
+          h("span", null, h("strong", { text: shortName(p.name) }), h("small", { text: `${fmtDay(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}` }))))));
+  }
+
+  function categoryChips() {
+    const counts = new Map();
+    for (const p of state.doc.projects) {
+      const key = p.category || "Uncategorized";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const pick = (value) => {
+      state.filters.category = state.filters.category === value ? "" : value;
+      for (const b of $$(".chip")) b.setAttribute("aria-pressed", String((b.dataset.cat || "") === state.filters.category));
+      renderRows();
+    };
+    const chip = (value, label, n) =>
+      h("button", { class: "chip", type: "button", "data-cat": value, "aria-pressed": String(state.filters.category === value), onclick: () => pick(value) }, label, h("span", { class: "n", text: n }));
+    return h("div", { class: "chips", role: "group", "aria-label": "Filter by category" },
+      chip("", "All", state.doc.projects.length),
+      ...[...counts].map(([name, n]) => chip(name === "Uncategorized" ? "" : name, name, n)));
+  }
+
+  function otherCard(d) {
+    const snippet = snippetOf(d.body);
+    return h("a", { class: "card", href: hrefFor("detail", d.id) },
+      h("h3", { text: d.title || "Untitled page" }),
+      snippet && h("p", { class: "card-snippet", text: snippet }),
+      h("span", { class: "card-foot" }, h("span", { text: "" }), h("span", { class: "open" }, "Open page", icon("right"))),
+    );
+  }
+
+  function cardGroups(rows) {
+    const groups = new Map();
+    for (const p of rows) {
+      const key = p.category || "Uncategorized";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    }
+    const out = [...groups].map(([name, list]) =>
+      h("section", { class: "catgroup", "aria-label": name },
+        h("div", { class: "catgroup-head" },
+          h("h2", { text: name }),
+          h("span", { class: "n", text: `${list.length} ${list.length === 1 ? "project" : "projects"}` }),
+          h("a", { class: "btn btn-text", href: hrefFor("project", list[0].id) }, "Open first project"),
+        ),
+        h("div", { class: "cards" }, list.map(projectCard)),
+      ));
+    const loose = state.doc.details.filter((d) => !d.projectId || !project(d.projectId));
+    if (loose.length && !filtersActive()) {
+      out.push(h("section", { class: "catgroup", "aria-label": OTHER },
+        h("div", { class: "catgroup-head" }, h("h2", { text: OTHER }), h("span", { class: "n", text: `${loose.length} ${loose.length === 1 ? "page" : "pages"}` })),
+        h("div", { class: "cards" }, loose.map(otherCard)),
+      ));
+    }
+    return out;
+  }
+
+  function homePage() {
+    const { meta } = state.doc;
+    const fact = (label, content) => h("div", null, h("dt", { text: label }), h("dd", null, content));
+    return [
+      h("div", { class: "hero-band" },
+      h("section", { class: "wrap hero" },
+        h("div", { class: "hero-main" },
+          state.editing
+            ? h("input", { class: "field field-title", value: meta.title, "aria-label": "Dashboard title", "data-key": "meta:title", oninput: (e) => setMeta("title", e.target.value) })
+            : h("h1", { id: "page-title", tabindex: "-1", text: meta.title }),
+          h("p", { class: "hero-sub", text: state.editing
+            ? "Edit the title and dates here. Open a project tab to edit that project's page."
+            : "Every project at a glance. Pick a category, then a project for the full update." }),
+        ),
+        h("dl", { class: "facts" },
+          fact("Report date", state.editing
+            ? h("input", { class: "field", value: meta.reportDate, "aria-label": "Report date", "data-key": "meta:reportDate", oninput: (e) => setMeta("reportDate", e.target.value) })
+            : meta.reportDate),
+          fact("Prepared by", state.editing
+            ? h("input", { class: "field", value: meta.owner, "aria-label": "Prepared by", "data-key": "meta:owner", oninput: (e) => setMeta("owner", e.target.value) })
+            : meta.owner),
+          h("div", { id: "lastsaved" }),
+        ),
+      ),
+      renderStrip(),
+      ),
+      !state.editing && recentStrip(),
+      h("section", { class: "wrap", id: "summary", "aria-labelledby": "summary-h" },
+        h("div", { class: "section-head" },
+          h("h2", { id: "summary-h", text: state.editing ? "Project summary" : "Projects" }),
+          h("p", { text: state.editing ? "Type in any cell. Changes save automatically and show for everyone." : "Select a project to open its page." }),
+        ),
+        !state.editing && categoryChips(),
+        renderToolbar(),
+        h("datalist", { id: "categories" }, categories().map((c) => h("option", { value: c }))),
+        state.editing
+          ? h("table", { class: "summary" },
+              h("thead", null, h("tr", null,
+                h("th", { scope: "col", class: "c-cat", text: "Category" }),
+                h("th", { scope: "col", class: "c-name", text: "Project" }),
+                h("th", { scope: "col", class: "c-goals", text: "Goals" }),
+                h("th", { scope: "col", class: "c-progress", text: "Progress" }),
+                h("th", { scope: "col", class: "c-status", text: "Status" }),
+              )),
+              h("tbody", { id: "rows" }))
+          : h("div", { id: "cards" }),
+        state.editing && h("button", { class: "btn btn-dark add-page", type: "button", onclick: addLoosePage }, icon("plus"), "Add page without a project"),
+      ),
+    ].filter(Boolean);
+  }
+
+  function crumbs(...trail) {
+    return h("nav", { class: "crumbs", "aria-label": "Breadcrumb" },
+      trail.flatMap((item, i) => [
+        i > 0 && h("span", { "aria-hidden": "true", text: "/" }),
+        item.href ? h("a", { href: item.href, text: item.label }) : h("span", { "aria-current": "page", text: item.label }),
+      ]));
+  }
+
+  const firstOfCategory = (name) => {
+    const first = state.doc.projects.find((x) => (x.category || "Uncategorized") === name);
+    return first ? hrefFor("project", first.id) : "#/";
+  };
+
+  // Project image: upload in edit mode (Product Launch projects only). It sits on the right of the page banner.
+  function coverEditor(p) {
+    const id = p.id;
+    const box = h("div", { class: "cover-edit", "data-cover": id });
+    fillCover(box, p);
+    return box;
+  }
+
+  function fillCover(box, p) {
+    const id = p.id;
+    if (!isLaunch(p)) {
+      box.replaceChildren(h("p", { class: "cover-note", text: "Project images are used for Product Launch projects. Set the category to Product Launch to add one." }));
+      return;
+    }
+    const picker = h("input", { type: "file", accept: "image/jpeg,image/png,image/gif,image/webp", hidden: true,
+      onchange: (e) => {
+        if (e.target.files[0]) setCover(id, e.target.files[0]);
+        e.target.value = "";
+      } });
+    const busy = state.uploading.get(`cover:${id}`);
+    if (p.cover?.src) {
+      box.replaceChildren(
+        h("span", { class: "flabel-text", text: "Project image" }),
+        h("div", { class: "cover-preview" }, h("img", { src: p.cover.src, alt: "Project image" })),
+        h("div", { class: "rowtools" },
+          h("button", { class: "btn btn-mini", type: "button", disabled: Boolean(busy), onclick: () => picker.click() }, icon("image"), busy ? "Uploading" : "Replace image"),
+          h("button", { class: "btn btn-mini", type: "button", onclick: () => {
+            const target = project(id);
+            target.cover = null;
+            touch(target);
+            markDirty();
+            refreshCover(id);
+          } }, "Remove image"),
+        ),
+        picker,
+      );
+    } else {
+      const drop = h("button", { class: "dropzone cover-drop", type: "button", disabled: Boolean(busy), onclick: () => picker.click() },
+        icon("image"), h("strong", { text: busy ? "Uploading" : "Add project image" }), h("span", { text: "Shows on the right of the page banner. Choose a file or drag it here" }));
+      drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+      drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+      drop.addEventListener("drop", (e) => {
+        e.preventDefault();
+        drop.classList.remove("over");
+        if (e.dataTransfer.files[0]) setCover(id, e.dataTransfer.files[0]);
+      });
+      box.replaceChildren(h("span", { class: "flabel-text", text: "Project image" }), drop, picker);
+    }
+  }
+
+  function refreshCover(id) {
+    const box = $(`[data-cover="${CSS.escape(id)}"]`);
+    const p = project(id);
+    if (box && p) fillCover(box, p);
+  }
+
+  async function setCover(id, file) {
+    if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) {
+      toast("Use a JPG, PNG, GIF or WebP image.", "error");
+      return;
+    }
+    state.uploading.set(`cover:${id}`, 1);
+    refreshCover(id);
+    try {
+      const { blob, w, h: height } = await prepareImage(file);
+      const res = await api("upload", { method: "POST", raw: blob, type: blob.type });
+      if (res.status === 401) {
+        openLogin({ resume: true });
+        throw new Error("Your edit session ended. Sign in, then add the image again.");
+      }
+      if (!res.ok) throw new Error(res.data?.message || "The image did not upload. Check your connection and try again.");
+      const target = project(id);
+      if (target) {
+        target.cover = { src: res.data.src, w, h: height };
+        touch(target);
+        markDirty();
+      }
+    } catch (err) {
+      toast(err.message || "The image did not upload. Try again.", "error");
+    } finally {
+      state.uploading.delete(`cover:${id}`);
+      refreshCover(id);
+    }
+  }
+
+  function projectPage(p) {
+    const id = p.id;
+    const cat = p.category || "Uncategorized";
+    const trail = crumbs({ label: "Overview", href: "#/" }, { label: cat, href: firstOfCategory(cat) }, { label: shortName(p.name) });
+    const list = state.doc.projects;
+    const at = list.indexOf(p);
+    const pager = h("nav", { class: "pager", "aria-label": "More projects" },
+      list[at - 1] ? h("a", { class: "prev", href: hrefFor("project", list[at - 1].id) }, h("span", { class: "dir", text: "Previous project" }), h("strong", { text: list[at - 1].name || "Untitled project" })) : h("span"),
+      list[at + 1] ? h("a", { class: "next", href: hrefFor("project", list[at + 1].id) }, h("span", { class: "dir", text: "Next project" }), h("strong", { text: list[at + 1].name || "Untitled project" })) : h("span"),
+    );
+    if (!state.editing) {
+      const cover = coverOf(p);
+      const linked = detailsFor(p.id);
+      const hasVideos = linked.some((d) => (d.videos || []).length);
+      const hero = h("div", { class: "phero-band" },
+        h("div", { class: `wrap phero${cover ? "" : " no-image"}` },
+          h("div", { class: "phero-main" },
+            trail,
+            h("span", { class: "cat", text: cat }),
+            h("h1", { id: "page-title", tabindex: "-1", text: p.name || "Untitled project" }),
+            h("div", { class: "phead-meta" },
+              statusPill(p.status),
+              isRecent(p) && h("span", { class: "stamp", text: `Updated ${fmtDay(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ""}` }),
+            ),
+            h("div", { class: "phero-links" },
+              h("button", { class: "btn btn-light", type: "button", onclick: () => jumpTo("sec-progress") }, "Progress"),
+              h("button", { class: "btn btn-ghost", type: "button", onclick: () => jumpTo("sec-goals") }, "Goals"),
+              linked.length > 0 && h("button", { class: "btn btn-ghost", type: "button", onclick: () => jumpTo("details") }, hasVideos ? "Details and videos" : "Details"),
+            ),
+          ),
+          cover && h("button", { class: "phero-cover", type: "button", "aria-label": "View the project image full size", onclick: () => showPictures([{ src: cover.src, caption: "" }], 0, p.name) },
+            h("img", { src: cover.src, alt: "" })),
+        ),
+      );
+      const body = h("div", { class: "wrap page" },
+        h("div", { class: "pgrid" },
+          h("article", { class: "pmain", id: "sec-progress" },
+            h("h2", { text: "Progress" }),
+            p.progress ? richView(p.progress, "prose") : h("p", { class: "empty-note", text: "No progress update yet." }),
+          ),
+          h("aside", { class: "pside" },
+            h("section", { id: "sec-goals" }, h("h2", { text: "Goals" }), h("p", { class: "goals", text: p.goals || "No goals added yet." })),
+            p.statusNote && h("section", null, h("h2", { text: "Status note" }), richView(p.statusNote, "note-body")),
+          ),
+        ),
+        h("section", { id: "details" }),
+        pager,
+      );
+      return h("div", { class: "project-view" }, hero, body);
+    }
+    const locked = false;
+    return h("div", { class: "wrap page" },
+      trail,
+      h("datalist", { id: "categories" }, categories().map((c) => h("option", { value: c }))),
+      h("section", { class: "pedit" },
+        h("div", { class: "pedit-head" },
+        h("div", { class: "pedit-fields" },
+        h("div", { class: "pedit-top" },
+          h("label", { class: "flabel" }, "Category",
+            h("input", { class: "field", list: "categories", value: p.category, placeholder: "Category", "data-key": `p:${id}:category`, oninput: (e) => updateProject(id, { category: e.target.value }) })),
+          h("label", { class: "flabel" }, "Status",
+            h("select", { class: "field", value: p.status, "data-key": `p:${id}:status`, onchange: (e) => updateProject(id, { status: e.target.value }) },
+              statusList().map((s) => h("option", { value: s, text: s })))),
+          h("div", { class: "rowtools" },
+            h("button", { class: "btn btn-icon", type: "button", title: "Move project earlier", "aria-label": "Move project earlier", disabled: locked || at === 0, onclick: () => moveItem("projects", id, -1) }, icon("left")),
+            h("button", { class: "btn btn-icon", type: "button", title: "Move project later", "aria-label": "Move project later", disabled: locked || at === list.length - 1, onclick: () => moveItem("projects", id, 1) }, icon("right")),
+            confirmButton("Delete project", "Delete project", () => removeProject(id)),
+          ),
+        ),
+        h("label", { class: "flabel pedit-name" }, "Project name",
+          h("textarea", { class: "field field-strong auto", rows: "1", placeholder: "Project name", value: p.name, "data-key": `p:${id}:name`, oninput: (e) => updateProject(id, { name: e.target.value.replace(/\n/g, " ") }) })),
+        ),
+        coverEditor(p),
+        ),
+        h("div", { class: "pedit-grid" },
+          h("div", null,
+            h("h2", { text: "Progress" }),
+            richEditor(`p:${id}:progress`, p.progress, (html) => updateProject(id, { progress: html }), "Progress update")),
+          h("div", { class: "pedit-side" },
+            h("div", null,
+              h("h2", { text: "Goals" }),
+              h("textarea", { class: "field auto", rows: "2", placeholder: "Goals", "aria-label": "Goals", value: p.goals, "data-key": `p:${id}:goals`, oninput: (e) => updateProject(id, { goals: e.target.value.replace(/\n/g, " ") }) })),
+            h("div", null,
+              h("h2", { text: "Status note" }),
+              richEditor(`p:${id}:note`, p.statusNote, (html) => updateProject(id, { statusNote: html }), "Status note (optional)")),
+          ),
+        ),
+      ),
+      h("section", { id: "details" }),
+    );
+  }
+
+  function detailPage(d) {
+    return h("div", { class: "wrap page" },
+      crumbs({ label: "Overview", href: "#/" }, { label: OTHER, href: firstOfLoose() }, { label: shortName(d.title) }),
+      !state.editing && h("header", { class: "phead" }, h("span", { class: "cat", text: project(d.projectId)?.name || OTHER }), h("h1", { id: "page-title", tabindex: "-1", text: d.title || "Untitled page" })),
+      h("section", { id: "details" }),
+    );
+  }
+  const firstOfLoose = () => {
+    const first = state.doc.details.find((d) => !d.projectId || !project(d.projectId));
+    return first ? hrefFor("detail", first.id) : "#/";
+  };
 
   function updateProject(id, patch) {
     const p = project(id);
@@ -784,6 +1103,7 @@
     touch(p);
     markDirty();
     if ("name" in patch || "status" in patch || "category" in patch) renderQuickNav();
+    if ("category" in patch) refreshCover(id);
   }
 
   function confirmButton(label, title, action) {
@@ -816,7 +1136,8 @@
           oninput: (e) => updateProject(id, { category: e.target.value }) })),
       h("td", { class: "c-name", "data-label": "Project" },
         h("textarea", { class: "field field-strong auto", rows: "1", placeholder: "Project name", "aria-label": "Project name", "data-key": `p:${id}:name`,
-          value: p.name, oninput: (e) => updateProject(id, { name: e.target.value.replace(/\n/g, " ") }) })),
+          value: p.name, oninput: (e) => updateProject(id, { name: e.target.value.replace(/\n/g, " ") }) }),
+        h("a", { class: "btn btn-mini", href: hrefFor("project", id) }, "Open page")),
       h("td", { class: "c-goals", "data-label": "Goals" },
         h("textarea", { class: "field auto", rows: "1", placeholder: "Goals", "aria-label": "Goals", "data-key": `p:${id}:goals`,
           value: p.goals, oninput: (e) => updateProject(id, { goals: e.target.value.replace(/\n/g, " ") }) })),
@@ -842,20 +1163,28 @@
   }
 
   function renderRows() {
-    const body = $("#rows");
-    if (!body) return;
     const rows = visibleProjects();
-    body.replaceChildren(
-      ...rows.map((p) => (state.editing ? editRow(p, state.doc.projects.indexOf(p)) : viewRow(p))),
-    );
-    if (!rows.length) {
-      body.append(h("tr", { class: "empty" }, h("td", { colspan: "5" },
+    const body = $("#rows");
+    const cards = $("#cards");
+    const empty = (colspan) => {
+      const msg = [
         state.doc.projects.length ? "No projects match these filters." : "No projects yet.",
         " ",
         state.doc.projects.length
           ? h("button", { class: "btn btn-text", type: "button", onclick: clearFilters }, "Clear filters")
           : state.editing && h("button", { class: "btn btn-text", type: "button", onclick: () => addProject(0) }, "Add project"),
-      )));
+      ];
+      return colspan ? h("tr", { class: "empty" }, h("td", { colspan }, msg)) : h("p", { class: "empty-note" }, msg);
+    };
+    if (body) {
+      body.replaceChildren(...rows.map((p) => editRow(p, state.doc.projects.indexOf(p))));
+      if (!rows.length) body.append(empty("5"));
+      // table cells link to the project's own page
+    }
+    if (cards) {
+      const groups = cardGroups(rows);
+      cards.replaceChildren(...(rows.length ? groups : [empty(0)]));
+      if (!rows.length) cards.append(...groups);
     }
     const shown = $("#shown");
     if (shown) shown.textContent = `Showing ${rows.length} of ${state.doc.projects.length}`;
@@ -1143,7 +1472,8 @@
     );
   }
 
-  function detailCard(d, index) {
+  function detailCard(d, siblings) {
+    const index = siblings.indexOf(d);
     const owner = d.projectId ? project(d.projectId) : null;
     const id = d.id;
     if (!state.editing) {
@@ -1151,7 +1481,7 @@
       return h("article", { class: "detail", id: `detail-${id}` },
         h("header", { class: "detail-head" },
           h("h3", { text: d.title || "Untitled section" }),
-          owner && h("span", { class: "owner" }, h("span", { text: owner.name }), h("button", { class: "btn btn-mini", type: "button", onclick: () => jumpToProject(owner.id) }, "View project")),
+          owner && state.route.kind !== "project" && h("span", { class: "owner" }, h("span", { text: owner.name }), h("button", { class: "btn btn-mini", type: "button", onclick: () => go("project", owner.id) }, "View project")),
           isRecent(d) && h("span", { class: "stamp", text: `Updated ${fmtDay(d.updatedAt)}${d.updatedBy ? ` by ${d.updatedBy}` : ""}` }),
         ),
         d.body && richView(d.body, `detail-body${d.images.length || videosOf(d).length ? "" : " columns"}`),
@@ -1166,12 +1496,15 @@
       h("header", { class: "detail-head" },
         h("input", { class: "field field-h3", placeholder: "Section title", "aria-label": "Section title", value: d.title, "data-key": `d:${id}:title`, oninput: (e) => updateDetail(id, { title: e.target.value }) }),
         h("label", { class: "inline" }, "Linked project",
-          h("select", { class: "field", value: d.projectId, "data-key": `d:${id}:project`, onchange: (e) => updateDetail(id, { projectId: e.target.value }) },
+          h("select", { class: "field", value: d.projectId, "data-key": `d:${id}:project`, onchange: (e) => {
+            updateDetail(id, { projectId: e.target.value });
+            renderContent();
+          } },
             h("option", { value: "", text: "None" }),
             state.doc.projects.map((p) => h("option", { value: p.id, text: p.name || "Untitled project" })))),
         h("div", { class: "rowtools" },
-          h("button", { class: "btn btn-icon", type: "button", title: "Move up", "aria-label": "Move section up", disabled: index === 0, onclick: () => moveItem("details", id, -1) }, icon("up")),
-          h("button", { class: "btn btn-icon", type: "button", title: "Move down", "aria-label": "Move section down", disabled: index === state.doc.details.length - 1, onclick: () => moveItem("details", id, 1) }, icon("down")),
+          h("button", { class: "btn btn-icon", type: "button", title: "Move up", "aria-label": "Move section up", disabled: index === 0, onclick: () => moveDetail(id, -1, siblings) }, icon("up")),
+          h("button", { class: "btn btn-icon", type: "button", title: "Move down", "aria-label": "Move section down", disabled: index === siblings.length - 1, onclick: () => moveDetail(id, 1, siblings) }, icon("down")),
           confirmButton("Delete section", "Delete section", () => {
             state.doc.details = state.doc.details.filter((x) => x.id !== id);
             markDirty();
@@ -1211,16 +1544,17 @@
 
   function renderDetails() {
     const section = $("#details");
-    if (!section) return;
-    const { details } = state.doc;
-    section.hidden = !details.length && !state.editing;
+    const route = state.route;
+    if (!section || route.kind === "home") return;
+    const list = route.kind === "project" ? detailsFor(route.id) : [detail(route.id)].filter(Boolean);
+    const onProject = route.kind === "project";
     section.replaceChildren(...[
-      h("div", { class: "section-head" },
-        h("h2", { text: "Project details" }),
-        h("p", { text: state.editing ? "Add renders, mockups, links and notes for any project. Changes save automatically." : "Renders, mockups, links and notes behind the summary." }),
+      onProject && (list.length > 0 || state.editing) && h("div", { class: "section-head" },
+        h("h2", { text: "Details" }),
+        h("p", { text: state.editing ? "Add renders, mockups, videos, links and notes. Changes save automatically." : "Renders, videos, links and notes for this project." }),
       ),
-      details.map((d, i) => detailCard(d, i)),
-      state.editing && h("button", { class: "btn btn-dark", type: "button", onclick: () => addDetail("") }, icon("plus"), "Add detail section"),
+      list.map((d) => detailCard(d, list)),
+      state.editing && onProject && h("button", { class: "btn btn-dark", type: "button", onclick: () => addDetail(route.id) }, icon("plus"), "Add details"),
     ].flat().filter(Boolean));
   }
 
@@ -1229,7 +1563,7 @@
   function addProject(at) {
     if (filtersActive()) state.filters = { q: "", category: "", status: "", recent: false };
     const neighbour = state.doc.projects[Math.max(0, at - 1)];
-    const p = { id: uid("p"), category: at > 0 && neighbour ? neighbour.category : "", name: "", goals: "", progress: "", status: "In Progress", statusNote: "", updatedAt: null, updatedBy: "" };
+    const p = { id: uid("p"), category: at > 0 && neighbour ? neighbour.category : "", name: "", goals: "", progress: "", status: "In Progress", statusNote: "", cover: null, updatedAt: null, updatedBy: "" };
     touch(p);
     state.doc.projects.splice(at, 0, p);
     markDirty();
@@ -1243,7 +1577,8 @@
     state.doc.projects = state.doc.projects.filter((p) => p.id !== id);
     for (const d of state.doc.details) if (d.projectId === id) d.projectId = "";
     markDirty();
-    renderContent();
+    if (state.route.id === id) location.hash = "#/";
+    else renderContent();
   }
 
   function addDetail(projectId) {
@@ -1253,10 +1588,35 @@
     const lastSibling = owner ? state.doc.details.map((x) => x.projectId).lastIndexOf(projectId) : -1;
     state.doc.details.splice(lastSibling >= 0 ? lastSibling + 1 : state.doc.details.length, 0, d);
     markDirty();
+    if (projectId && !(state.route.kind === "project" && state.route.id === projectId)) {
+      location.hash = hrefFor("project", projectId);
+      setTimeout(() => $(`[data-key="d:${d.id}:title"]`)?.focus(), 80);
+      return;
+    }
     renderContent();
     const field = $(`[data-key="d:${d.id}:title"]`);
     field?.scrollIntoView({ block: "center" });
     field?.focus();
+  }
+
+  function addLoosePage() {
+    addDetail("");
+    const d = state.doc.details[state.doc.details.length - 1];
+    location.hash = hrefFor("detail", d.id);
+    setTimeout(() => $(`[data-key="d:${d.id}:title"]`)?.focus(), 80);
+  }
+
+  function moveDetail(id, step, siblings) {
+    const i = siblings.findIndex((x) => x.id === id);
+    const j = i + step;
+    if (i < 0 || j < 0 || j >= siblings.length) return;
+    const all = state.doc.details;
+    const a = all.findIndex((x) => x.id === id);
+    const b = all.findIndex((x) => x.id === siblings[j].id);
+    [all[a], all[b]] = [all[b], all[a]];
+    markDirty();
+    renderContent();
+    $(`#detail-${CSS.escape(id)}`)?.scrollIntoView({ block: "nearest" });
   }
 
   function moveItem(listName, id, step) {
@@ -1426,7 +1786,12 @@
 
   function openLightbox(detailId, index) {
     const d = detail(detailId);
-    if (!d?.images.length) return;
+    if (d?.images.length) showPictures(d.images, index, d.title);
+  }
+
+  function showPictures(images, index, title) {
+    const d = { images, title };
+    if (!images.length) return;
     let at = index;
     const img = h("img", { alt: "" });
     const caption = h("p", { class: "lightbox-caption" });
@@ -1467,14 +1832,66 @@
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1800);
   }
-  function jumpToProject(id) {
-    if (visibleProjects().some((p) => p.id === id)) return jumpTo(`project-${id}`);
-    clearFilters();
-    // wait for the re-drawn table to settle before scrolling to the row
-    requestAnimationFrame(() => requestAnimationFrame(() => jumpTo(`project-${id}`)));
+  function go(kind, id) {
+    const next = hrefFor(kind, id);
+    if (location.hash === next) onRoute();
+    else location.hash = next;
   }
 
   // ---------- page assembly ----------
+
+  function onRoute() {
+    if (!state.doc) return;
+    const app = $("#app");
+    app.classList.remove("page-enter");
+    renderContent();
+    void app.offsetWidth;
+    app.classList.add("page-enter");
+    window.scrollTo({ top: 0 });
+    $("#page-title")?.focus({ preventScroll: true });
+  }
+
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Numbers in the status bar count up once when the overview first opens.
+  function countUp() {
+    if (state.counted || state.route.kind !== "home") return;
+    state.counted = true;
+    if (calm()) return;
+    const els = $$("[data-count]");
+    const start = performance.now();
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / 750);
+      const eased = 1 - (1 - t) ** 3;
+      for (const el of els) el.textContent = Math.round(Number(el.dataset.count) * eased);
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    for (const el of els) el.textContent = "0";
+    requestAnimationFrame(tick);
+  }
+
+  // Sections slide in as they scroll into view. Everything shows by itself if the observer is unavailable.
+  let revealer = null;
+  function setupReveal() {
+    revealer?.disconnect();
+    revealer = null;
+    const targets = $$(".catgroup, .detail, .pmain, .pside section, .recent, .pager");
+    if (calm() || !("IntersectionObserver" in window) || state.editing) return;
+    revealer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("in");
+        revealer.unobserve(entry.target);
+      }
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.04 });
+    for (const el of targets) {
+      const r = el.getBoundingClientRect();
+      if (r.top < innerHeight) continue;
+      el.classList.add("reveal");
+      revealer.observe(el);
+    }
+    setTimeout(() => $$(".reveal:not(.in)").forEach((el) => el.classList.add("in")), 4000);
+  }
 
   function renderContent({ keepFocus } = {}) {
     let restore = null;
@@ -1485,35 +1902,32 @@
         restore = { key, caret: active.isContentEditable ? caretOffset(active) : null, start: active.selectionStart, end: active.selectionEnd };
       }
     }
+    const route = (state.route = parseRoute());
+    if (route.kind === "home" && location.hash && !/^#(\/)?$/.test(location.hash) && location.hash !== "#edit") {
+      try {
+        history.replaceState(null, "", "#/");
+      } catch {}
+    }
     const app = $("#app");
-    app.replaceChildren(
-      renderStrip(),
-      h("section", { class: "wrap", id: "summary", "aria-labelledby": "summary-h" },
-        h("div", { class: "section-head" },
-          h("h2", { id: "summary-h", text: "Project summary" }),
-          h("p", { text: state.editing ? "Type in any cell. Changes save automatically and show for everyone." : "Every active project, its goals, progress and status." }),
-        ),
-        renderToolbar(),
-        h("datalist", { id: "categories" }, categories().map((c) => h("option", { value: c }))),
-        h("table", { class: "summary" },
-          h("thead", null, h("tr", null,
-            h("th", { scope: "col", class: "c-cat", text: "Category" }),
-            h("th", { scope: "col", class: "c-name", text: "Project" }),
-            h("th", { scope: "col", class: "c-goals", text: "Goals" }),
-            h("th", { scope: "col", class: "c-progress", text: "Progress" }),
-            h("th", { scope: "col", class: "c-status", text: "Status" }),
-          )),
-          h("tbody", { id: "rows" }),
-        ),
-      ),
-      h("section", { class: "wrap", id: "details" }),
-    );
-    renderRows();
+    let name = state.doc.meta.title;
+    if (route.kind === "home") {
+      app.replaceChildren(...homePage());
+    } else if (route.kind === "project") {
+      const p = project(route.id);
+      app.replaceChildren(projectPage(p));
+      name = `${p.name || "Untitled project"} | ${name}`;
+    } else {
+      const d = detail(route.id);
+      const page = detailPage(d);
+      page.classList.add("solo");
+      app.replaceChildren(page);
+      name = `${d.title || "Untitled page"} | ${name}`;
+    }
+    document.title = name;
+    if (route.kind === "home") renderRows();
     renderDetails();
     renderQuickNav();
-    const counts = $$(".tabs .count");
-    if (counts[0]) counts[0].textContent = state.doc.projects.length;
-    if (counts[1]) counts[1].textContent = state.doc.details.length;
+    renderMastheadMeta();
     if (restore) {
       const el = $(`[data-key="${CSS.escape(restore.key)}"]`);
       if (el) {
@@ -1526,6 +1940,9 @@
         }
       }
     }
+    afterLayout();
+    countUp();
+    setupReveal();
   }
 
   function renderEditBar() {
@@ -1771,10 +2188,15 @@
     }
     adopt(res.data);
     renderAll();
-    if (location.hash === "#edit") startEditing();
-    else if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    if (location.hash === "#edit") {
+      try {
+        history.replaceState(null, "", "#/");
+      } catch {}
+      startEditing();
+    }
   }
 
+  window.addEventListener("hashchange", onRoute);
   setInterval(poll, POLL_MS);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) poll();
@@ -1792,5 +2214,9 @@
     }
   });
 
+  $(".skip")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    $("#app").focus();
+  });
   boot();
 })();
